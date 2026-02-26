@@ -1,0 +1,12 @@
+{
+  "name": "quiz-delivery-client",
+  "version": "1.0.0",
+  "description": "Quiz delivery client — serves the static HTML client",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2"
+  }
+}

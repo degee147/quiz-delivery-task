@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>EDAT Quiz Client</title>
+
+  <!-- Socket.IO -->
+  <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+
+  <!-- KaTeX for LaTeX rendering (Bonus) -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css"/>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"
+    onload="renderMathInElement(document.body, {delimiters: [{left:'\\(',right:'\\)',display:false},{left:'$$',right:'$$',display:true}]})">
+  </script>
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+      min-height: 100vh;
+      padding: 24px;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 24px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid #1e293b;
+    }
+
+    header h1 { font-size: 1.4rem; font-weight: 700; color: #38bdf8; }
+
+    .meta {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      font-size: 0.8rem;
+      color: #94a3b8;
+    }
+
+    .status-dot {
+      width: 10px; height: 10px;
+      border-radius: 50%;
+      background: #ef4444;
+      transition: background 0.3s;
+    }
+    .status-dot.connected { background: #22c55e; }
+
+    #clientId-display {
+      font-family: monospace;
+      background: #1e293b;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 0.75rem;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 1fr 340px;
+      gap: 20px;
+    }
+
+    .panel {
+      background: #1e293b;
+      border-radius: 12px;
+      padding: 20px;
+    }
+
+    .panel h2 {
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: #94a3b8;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 16px;
+    }
+
+    /* Questions Feed */
+    #questions-feed { display: flex; flex-direction: column; gap: 12px; }
+
+    .question-card {
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 16px;
+      transition: border-color 0.3s;
+      animation: slideIn 0.3s ease;
+    }
+
+    .question-card.acked { border-color: #22c55e44; }
+    .question-card.gap-warning { border-color: #f59e0b; background: #1c1507; }
+
+    @keyframes slideIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+
+    .seq-badge {
+      font-size: 0.7rem;
+      font-weight: 700;
+      background: #38bdf822;
+      color: #38bdf8;
+      border: 1px solid #38bdf844;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-family: monospace;
+    }
+
+    .ack-badge {
+      font-size: 0.7rem;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #22c55e22;
+      color: #22c55e;
+      border: 1px solid #22c55e44;
+    }
+
+    .question-text {
+      font-size: 1rem;
+      line-height: 1.5;
+      color: #e2e8f0;
+      margin-bottom: 12px;
+    }
+
+    .options { display: flex; flex-direction: column; gap: 6px; }
+
+    .option {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 6px;
+      padding: 8px 12px;
+      font-size: 0.85rem;
+      color: #cbd5e1;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .option:hover { border-color: #38bdf8; color: #38bdf8; }
+
+    /* Gap Warning Banner */
+    .gap-banner {
+      background: #78350f;
+      border: 1px solid #f59e0b;
+      color: #fde68a;
+      border-radius: 6px;
+      padding: 8px 12px;
+      font-size: 0.8rem;
+      font-family: monospace;
+      margin-bottom: 10px;
+    }
+
+    /* Recovery Banner */
+    .recovery-banner {
+      background: #1e3a5f;
+      border: 1px solid #38bdf8;
+      color: #bae6fd;
+      border-radius: 6px;
+      padding: 8px 12px;
+      font-size: 0.8rem;
+      margin-bottom: 12px;
+    }
+
+    /* Log Panel */
+    #log {
+      font-family: monospace;
+      font-size: 0.75rem;
+      line-height: 1.7;
+      color: #94a3b8;
+      max-height: 480px;
+      overflow-y: auto;
+    }
+
+    .log-entry { padding: 1px 0; }
+    .log-entry.info  { color: #94a3b8; }
+    .log-entry.success { color: #22c55e; }
+    .log-entry.warn  { color: #f59e0b; }
+    .log-entry.error { color: #ef4444; }
+    .log-entry.recovery { color: #38bdf8; }
+
+    /* Stats Bar */
+    .stats {
+      display: flex;
+      gap: 16px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+
+    .stat {
+      background: #0f172a;
+      border-radius: 8px;
+      padding: 10px 16px;
+      flex: 1;
+      text-align: center;
+    }
+
+    .stat-value { font-size: 1.5rem; font-weight: 700; color: #38bdf8; }
+    .stat-label { font-size: 0.7rem; color: #64748b; margin-top: 2px; }
+
+    /* Controls */
+    .controls {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+
+    button {
+      padding: 8px 14px;
+      border-radius: 6px;
+      border: none;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.2s;
+    }
+
+    button:hover { opacity: 0.85; }
+
+    .btn-primary { background: #0ea5e9; color: white; }
+    .btn-warning { background: #d97706; color: white; }
+    .btn-danger  { background: #dc2626; color: white; }
+    .btn-ghost   { background: #334155; color: #cbd5e1; }
+
+    .empty-state {
+      color: #475569;
+      text-align: center;
+      padding: 40px 0;
+      font-size: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>⚡ EDAT Quiz Client</h1>
+  <div class="meta">
+    <div class="status-dot" id="status-dot"></div>
+    <span id="conn-status">Disconnected</span>
+    <span id="clientId-display">—</span>
+  </div>
+</header>
+
+<div class="stats">
+  <div class="stat">
+    <div class="stat-value" id="stat-received">0</div>
+    <div class="stat-label">Received</div>
+  </div>
+  <div class="stat">
+    <div class="stat-value" id="stat-acked">0</div>
+    <div class="stat-label">ACK'd</div>
+  </div>
+  <div class="stat">
+    <div class="stat-value" id="stat-gaps">0</div>
+    <div class="stat-label">Gaps Detected</div>
+  </div>
+  <div class="stat">
+    <div class="stat-value" id="stat-recovered">0</div>
+    <div class="stat-label">Recovered</div>
+  </div>
+</div>
+
+<div class="controls">
+  <button class="btn-primary" onclick="connectClient()">Connect</button>
+  <button class="btn-warning" onclick="simulateDisconnect()">Simulate Disconnect</button>
+  <button class="btn-primary" onclick="triggerReconcile()">Reconcile</button>
+  <button class="btn-ghost" onclick="clearLog()">Clear Log</button>
+</div>
+
+<div class="layout">
+  <!-- Questions Feed -->
+  <div class="panel">
+    <h2>Question Feed</h2>
+    <div id="questions-feed">
+      <div class="empty-state">Connect to receive questions…</div>
+    </div>
+  </div>
+
+  <!-- Event Log -->
+  <div class="panel">
+    <h2>Event Log</h2>
+    <div id="log"></div>
+  </div>
+</div>
+
+<script>
+// ─── Client State ──────────────────────────────────────────────────────────────
+
+// Generate a stable clientId per browser tab, persisted in sessionStorage
+// so refresh = same client, new tab = new client (multi-client demo)
+let clientId = sessionStorage.getItem('edatClientId');
+if (!clientId) {
+  clientId = 'client_' + Math.random().toString(36).slice(2, 9);
+  sessionStorage.setItem('edatClientId', clientId);
+}
+
+document.getElementById('clientId-display').textContent = clientId;
+
+const SERVER_URL = 'http://localhost:3001';
+
+let socket = null;
+let lastReceivedSeq = 0;
+let receivedCount = 0;
+let ackedCount = 0;
+let gapCount = 0;
+let recoveredCount = 0;
+const receivedSeqs = new Set();
+
+// ─── Logging ──────────────────────────────────────────────────────────────────
+
+function log(message, type = 'info') {
+  const logEl = document.getElementById('log');
+  const time = new Date().toLocaleTimeString('en-GB', { hour12: false });
+  const entry = document.createElement('div');
+  entry.className = `log-entry ${type}`;
+  entry.textContent = `[${time}] ${message}`;
+  logEl.appendChild(entry);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+function clearLog() {
+  document.getElementById('log').innerHTML = '';
+}
+
+function updateStats() {
+  document.getElementById('stat-received').textContent = receivedCount;
+  document.getElementById('stat-acked').textContent = ackedCount;
+  document.getElementById('stat-gaps').textContent = gapCount;
+  document.getElementById('stat-recovered').textContent = recoveredCount;
+}
+
+// ─── Question Rendering ───────────────────────────────────────────────────────
+
+function renderQuestion(q, { isRecovered = false, gapBefore = null } = {}) {
+  const feed = document.getElementById('questions-feed');
+
+  // Remove empty state placeholder
+  const empty = feed.querySelector('.empty-state');
+  if (empty) empty.remove();
+
+  // Avoid duplicate cards
+  if (document.getElementById(`card-seq-${q.seq}`)) return;
+
+  const card = document.createElement('div');
+  card.className = 'question-card' + (isRecovered ? ' gap-warning' : '');
+  card.id = `card-seq-${q.seq}`;
+
+  // Gap warning banner
+  let gapHtml = '';
+  if (gapBefore !== null) {
+    gapHtml = `<div class="gap-banner">⚠ Gap detected — expected seq ${gapBefore}, received seq ${q.seq}</div>`;
+  }
+
+  // Recovery banner
+  let recoveryHtml = '';
+  if (isRecovered) {
+    recoveryHtml = `<div class="recovery-banner">🔄 Recovered via /reconcile</div>`;
+  }
+
+  // Options (wrap LaTeX in \( \) for KaTeX auto-render)
+  const optionsHtml = (q.options || []).map((opt) => {
+    const rendered = q.latex ? `\\(${opt}\\)` : opt;
+    return `<div class="option">${rendered}</div>`;
+  }).join('');
+
+  // Question text: wrap in KaTeX delimiters if it contains LaTeX
+  const questionRendered = q.latex ? `\\(${q.question}\\)` : q.question;
+
+  card.innerHTML = `
+    ${gapHtml}${recoveryHtml}
+    <div class="card-header">
+      <span class="seq-badge">SEQ #${q.seq}</span>
+      <span class="ack-badge" id="ack-status-${q.seq}">Pending ACK</span>
+    </div>
+    <div class="question-text">${questionRendered}</div>
+    ${optionsHtml ? `<div class="options">${optionsHtml}</div>` : ''}
+  `;
+
+  feed.appendChild(card);
+
+  // Trigger KaTeX rendering on new content
+  if (window.renderMathInElement) {
+    renderMathInElement(card);
+  }
+}
+
+function markAcked(seq) {
+  const badge = document.getElementById(`ack-status-${seq}`);
+  if (badge) {
+    badge.textContent = '✓ ACK\'d';
+  }
+  const card = document.getElementById(`card-seq-${seq}`);
+  if (card) card.classList.add('acked');
+}
+
+// ─── Socket Connection ────────────────────────────────────────────────────────
+
+function connectClient() {
+  if (socket && socket.connected) {
+    log('Already connected.', 'warn');
+    return;
+  }
+
+  log(`Connecting as ${clientId}…`, 'info');
+
+  socket = io(SERVER_URL, {
+    query: { clientId },
+    reconnection: true,
+    reconnectionDelay: 1000,
+    reconnectionAttempts: 5,
+  });
+
+  // ── Connected ────────────────────────────────────────────────────────────────
+  socket.on('connect', () => {
+    document.getElementById('status-dot').classList.add('connected');
+    document.getElementById('conn-status').textContent = 'Connected';
+    log(`Connected (socketId: ${socket.id})`, 'success');
+  });
+
+  // ── Receive Question ─────────────────────────────────────────────────────────
+  socket.on('question', (q) => {
+    log(`Received seq ${q.seq}: "${q.question.slice(0, 40)}…"`, 'info');
+
+    // ── Gap Detection ──────────────────────────────────────────────────────────
+    let gapBefore = null;
+    if (lastReceivedSeq > 0 && q.seq !== lastReceivedSeq + 1) {
+      const expected = lastReceivedSeq + 1;
+      const warning = `WARNING: Gap detected — expected seq ${expected}, received seq ${q.seq}`;
+      console.warn(warning);
+      log(warning, 'warn');
+      gapCount++;
+      gapBefore = expected;
+      updateStats();
+    }
+
+    receivedSeqs.add(q.seq);
+    lastReceivedSeq = Math.max(lastReceivedSeq, q.seq);
+    receivedCount++;
+    updateStats();
+
+    renderQuestion(q, { gapBefore });
+
+    // ── Emit ACK to server ────────────────────────────────────────────────────
+    socket.emit('ack', { clientId, seq: q.seq });
+    log(`Sent ACK for seq ${q.seq}`, 'success');
+    ackedCount++;
+    updateStats();
+    markAcked(q.seq);
+  });
+
+  // ── ACK Confirmed ────────────────────────────────────────────────────────────
+  socket.on('ack_confirmed', ({ seq }) => {
+    log(`Server confirmed ACK for seq ${seq}`, 'success');
+  });
+
+  // ── Disconnect ────────────────────────────────────────────────────────────────
+  socket.on('disconnect', (reason) => {
+    document.getElementById('status-dot').classList.remove('connected');
+    document.getElementById('conn-status').textContent = 'Disconnected';
+    log(`Disconnected: ${reason}`, 'warn');
+  });
+
+  // ── Reconnect → Auto-Reconcile ────────────────────────────────────────────────
+  socket.on('reconnect', (attempt) => {
+    log(`Reconnected after ${attempt} attempt(s) — triggering reconcile…`, 'recovery');
+    triggerReconcile();
+  });
+
+  socket.on('error', ({ message }) => {
+    log(`Server error: ${message}`, 'error');
+  });
+}
+
+// ─── Reconciliation ───────────────────────────────────────────────────────────
+
+async function triggerReconcile() {
+  const url = `${SERVER_URL}/reconcile?clientId=${clientId}&lastSeq=${lastReceivedSeq}`;
+  log(`Calling GET /reconcile?clientId=${clientId}&lastSeq=${lastReceivedSeq}`, 'recovery');
+
+  try {
+    const res = await fetch(url);
+    const data = await res.json();
+    log(`Reconcile returned ${data.recovered} missed question(s)`, 'recovery');
+
+    data.questions.forEach((q) => {
+      log(`Recovering seq ${q.seq} via reconcile`, 'recovery');
+      renderQuestion(q, { isRecovered: true });
+      receivedSeqs.add(q.seq);
+      lastReceivedSeq = Math.max(lastReceivedSeq, q.seq);
+      recoveredCount++;
+      receivedCount++;
+
+      // ACK recovered questions if socket is live
+      if (socket && socket.connected) {
+        socket.emit('ack', { clientId, seq: q.seq });
+        ackedCount++;
+        markAcked(q.seq);
+      }
+    });
+
+    updateStats();
+  } catch (err) {
+    log(`Reconcile failed: ${err.message}`, 'error');
+  }
+}
+
+// ─── Simulate Disconnect ──────────────────────────────────────────────────────
+
+function simulateDisconnect() {
+  if (!socket) {
+    log('Not connected.', 'warn');
+    return;
+  }
+  log('Simulating disconnect (3 seconds)…', 'warn');
+  socket.disconnect();
+
+  setTimeout(() => {
+    log('Reconnecting…', 'info');
+    socket.connect();
+  }, 3000);
+}
+
+// ─── Auto-connect on load ─────────────────────────────────────────────────────
+window.addEventListener('load', () => {
+  // Small delay to let KaTeX load
+  setTimeout(connectClient, 200);
+});
+</script>
+</body>
+</html>
